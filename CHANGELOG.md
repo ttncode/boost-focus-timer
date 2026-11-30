@@ -4,6 +4,8 @@ All notable changes to Boost Focus Timer are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-11-30
+
 ### Added
 
 - The menu shows the version you run at its bottom, with **What's new** and **Report a bug** links. Report a bug opens the bug form with the version filled in.
@@ -25,5 +27,6 @@ All notable changes to Boost Focus Timer are documented here. The format follows
 
 - First release under the new version numbering: focus timer with breaks and pixel-art animations, to-dos, habits, goals, focus summary, Boost feed, keyboard shortcuts and sound themes, as a Windows desktop app and a browser extension. All data stays on your device.
 
-[Unreleased]: https://github.com/ttncode/boost-focus-timer/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/ttncode/boost-focus-timer/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/ttncode/boost-focus-timer/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/ttncode/boost-focus-timer/releases/tag/v0.1.0
