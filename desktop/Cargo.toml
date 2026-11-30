@@ -1,7 +1,6 @@
 [package]
 name = "boost-focus-timer"
-# The app's version comes from package.json through tauri.conf.json.
-version = "0.0.0"
+version = "0.1.0"
 description = "A calm focus timer with to-dos, habits, goals and session history"
 edition = "2021"
 publish = false

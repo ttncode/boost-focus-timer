@@ -10,6 +10,7 @@ const POPUP_BOUNDS_KEY = "popupBounds";
 const ICON_URL = chrome.runtime.getURL("icons/icon-128.png");
 const END_ALARM = "session-end";
 const PENDING_KEY = "pendingNotification";
+const RELEASES_URL = "https://github.com/ttncode/boost-focus-timer/releases/tag/v";
 
 /** One app tab only: two running timers would race on the same local data. */
 async function openApp() {
@@ -90,6 +91,20 @@ chrome.alarms.onAlarm.addListener(async (alarm) => {
     title: pending.title,
     message: pending.body,
   });
+});
+
+/** A patch changes nothing the user would look for, so only minor and major updates show the notes. */
+function isFeatureUpdate(previousVersion, version) {
+  const [previousMajor, previousMinor] = previousVersion.split(".");
+  const [major, minor] = version.split(".");
+  return major !== previousMajor || minor !== previousMinor;
+}
+
+chrome.runtime.onInstalled.addListener(({ reason, previousVersion }) => {
+  if (reason !== "update" || !previousVersion) return;
+  const { version } = chrome.runtime.getManifest();
+  if (!isFeatureUpdate(previousVersion, version)) return;
+  chrome.tabs.create({ url: `${RELEASES_URL}${version}` }).catch((error) => console.error("Failed to open the release notes:", error));
 });
 
 chrome.notifications.onClicked.addListener((id) => {

@@ -4,7 +4,7 @@
   "private": true,
   "description": "A calm focus timer with to-dos, habits, goals and session history. Runs in the browser or as a browser extension; all data stays local.",
   "author": "ttncode",
-  "license": "UNLICENSED",
+  "license": "MIT",
   "repository": {
     "type": "git",
     "url": "https://github.com/ttncode/boost-focus-timer.git"

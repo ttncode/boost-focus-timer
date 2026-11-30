@@ -1,0 +1,44 @@
+name: Bug report
+description: Something in Boost Focus Timer does not work as expected.
+labels: [bug]
+body:
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened
+      description: What you did, what you expected, and what happened instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Start a 25-minute focus session
+        2. Close the window
+        3. ...
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: Shown at the bottom of the menu, or as the first item of the tray menu.
+      placeholder: "0.2.0"
+    validations:
+      required: true
+  - type: dropdown
+    id: app
+    attributes:
+      label: Which app
+      options:
+        - Windows desktop app
+        - Browser extension
+        - Web app
+    validations:
+      required: true
+  - type: input
+    id: os
+    attributes:
+      label: OS and browser
+      placeholder: Windows 11, Edge 142
+    validations:
+      required: true
