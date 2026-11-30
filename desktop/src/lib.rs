@@ -4,11 +4,11 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
-use tauri::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem};
+use tauri::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem, Submenu};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
-use tauri::{AppHandle, Manager, State, WebviewWindow, WindowEvent};
+use tauri::{AppHandle, Manager, State, WebviewWindow, WindowEvent, Wry};
 use tauri_plugin_autostart::{MacosLauncher, ManagerExt as _};
-use tauri_plugin_dialog::{DialogExt, MessageDialogButtons};
+use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogResult};
 use tauri_plugin_notification::NotificationExt;
 use tauri_plugin_opener::OpenerExt;
 use tauri_plugin_updater::{Update, UpdaterExt};
@@ -16,6 +16,7 @@ use tauri_plugin_window_state::{AppHandleExt, StateFlags};
 use timer::ScheduledEnd;
 
 const APP_NAME: &str = "Boost Focus Timer";
+const REPOSITORY: &str = "https://github.com/ttncode/boost-focus-timer";
 const MAIN_WINDOW: &str = "main";
 const HIDDEN_ARG: &str = "--hidden";
 const AUTOSTART_OFF_MARKER: &str = "autostart-off";
@@ -23,6 +24,8 @@ const CLOSE_NOTICE_MARKER: &str = "close-notice-shown";
 const TRAY_ID: &str = "main";
 const END_POLL: Duration = Duration::from_secs(1);
 const SESSION_RUNNING_MESSAGE: &str = "A session is running. Check again when it has finished.";
+const CHECK_FOR_UPDATES: &str = "Check for updates";
+const UPDATE_CHECK_EVERY: Duration = Duration::from_secs(24 * 60 * 60);
 // WebView2 writes localStorage to disk a few seconds late, and ending the app abruptly loses those writes.
 const STORAGE_COMMIT_WAIT: Duration = Duration::from_secs(6);
 
@@ -30,6 +33,8 @@ const STORAGE_COMMIT_WAIT: Duration = Duration::from_secs(6);
 struct AppState {
     scheduled_end: Mutex<Option<ScheduledEnd>>,
     update_check_busy: AtomicBool,
+    update_menu_item: Mutex<Option<MenuItem<Wry>>>,
+    downloaded_update: Mutex<Option<(Update, Vec<u8>)>>,
 }
 
 #[tauri::command]
@@ -141,14 +146,28 @@ fn install_update(app: &AppHandle, update: Update, bytes: Vec<u8>) {
 }
 
 fn ask_to_install(app: &AppHandle, version: &str) -> bool {
-    app.dialog()
+    let choice = app
+        .dialog()
         .message(format!(
             "{APP_NAME} {version} is available (you have {}).\n\nDownload and install it now? {APP_NAME} restarts by itself.",
             app.package_info().version
         ))
         .title(APP_NAME)
-        .buttons(MessageDialogButtons::OkCancelCustom("Install and restart".to_string(), "Later".to_string()))
-        .blocking_show()
+        .buttons(MessageDialogButtons::YesNoCancelCustom(
+            "Install and restart".to_string(),
+            "Release notes".to_string(),
+            "Later".to_string(),
+        ))
+        .blocking_show_with_result();
+    match choice {
+        MessageDialogResult::Custom(label) if label == "Release notes" => {
+            open_link(app, &release_url(version));
+            false
+        }
+        MessageDialogResult::Custom(label) => label == "Install and restart",
+        MessageDialogResult::Yes => true,
+        _ => false,
+    }
 }
 
 async fn offer_update(app: &AppHandle, update: Update) {
@@ -161,23 +180,15 @@ async fn offer_update(app: &AppHandle, update: Update) {
     }
     set_tray_tooltip(app, "Downloading update…");
     let downloaded = update.download(|_, _| {}, || {}).await;
-    set_tray_tooltip(app, APP_NAME);
+    set_tray_tooltip(app, &tray_tooltip(app));
     match downloaded {
         Ok(bytes) => install_update(app, update, bytes),
         Err(error) => show_message(app, format!("Couldn't download the update: {error}")),
     }
 }
 
-async fn run_update_check(app: &AppHandle) {
-    let result = match app.updater() {
-        Ok(updater) => updater.check().await,
-        Err(error) => Err(error),
-    };
-    match result {
-        Ok(Some(update)) => offer_update(app, update).await,
-        Ok(None) => show_message(app, format!("{APP_NAME} {} is the latest version.", app.package_info().version)),
-        Err(error) => show_message(app, format!("Couldn't check for updates: {error}")),
-    }
+async fn find_update(app: &AppHandle) -> tauri_plugin_updater::Result<Option<Update>> {
+    app.updater()?.check().await
 }
 
 async fn check_for_update(app: AppHandle) {
@@ -186,8 +197,91 @@ async fn check_for_update(app: AppHandle) {
         show_message(&app, "An update check is already running.".to_string());
         return;
     }
-    run_update_check(&app).await;
+    set_update_menu(&app, "Checking for updates…", false);
+    let result = find_update(&app).await;
+    set_update_menu(&app, CHECK_FOR_UPDATES, true);
+    match result {
+        Ok(Some(update)) => offer_update(&app, update).await,
+        Ok(None) => show_message(&app, format!("{APP_NAME} {} is the latest version.", app.package_info().version)),
+        Err(error) => show_message(&app, format!("Couldn't check for updates: {error}")),
+    }
     state.update_check_busy.store(false, Ordering::SeqCst);
+}
+
+/// Checks at start and once a day without any dialog. A found update downloads (the installer is
+/// a few MB) and waits behind "Restart to update to X.Y.Z" until the user picks it.
+fn watch_for_updates(app: AppHandle) {
+    std::thread::spawn(move || loop {
+        tauri::async_runtime::block_on(check_in_background(&app));
+        std::thread::sleep(UPDATE_CHECK_EVERY);
+    });
+}
+
+async fn check_in_background(app: &AppHandle) {
+    let state = app.state::<AppState>();
+    if state.downloaded_update.lock().is_ok_and(|slot| slot.is_some()) {
+        return;
+    }
+    if state.update_check_busy.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    if let Ok(Some(update)) = find_update(app).await {
+        if let Ok(bytes) = update.download(|_, _| {}, || {}).await {
+            set_update_menu(app, &format!("Restart to update to {}", update.version), true);
+            if let Ok(mut slot) = state.downloaded_update.lock() {
+                *slot = Some((update, bytes));
+            }
+        }
+    }
+    state.update_check_busy.store(false, Ordering::SeqCst);
+}
+
+/// Returns false when no update was downloaded in the background, so the click should check now.
+fn restart_to_update(app: &AppHandle) -> bool {
+    let state = app.state::<AppState>();
+    let Some((update, bytes)) = state.downloaded_update.lock().ok().and_then(|mut slot| slot.take()) else {
+        return false;
+    };
+    if timer_running(app) {
+        show_message(app, "A session is running. Restart to update when it has finished.".to_string());
+        if let Ok(mut slot) = state.downloaded_update.lock() {
+            *slot = Some((update, bytes));
+        }
+        return true;
+    }
+    set_update_menu(app, CHECK_FOR_UPDATES, true);
+    // install_update waits for storage to commit, which must not block the menu's event loop.
+    let app = app.clone();
+    std::thread::spawn(move || install_update(&app, update, bytes));
+    true
+}
+
+fn set_update_menu(app: &AppHandle, text: &str, enabled: bool) {
+    let state = app.state::<AppState>();
+    let Ok(slot) = state.update_menu_item.lock() else { return };
+    if let Some(item) = slot.as_ref() {
+        let _ = item.set_text(text);
+        let _ = item.set_enabled(enabled);
+    }
+}
+
+fn tray_tooltip(app: &AppHandle) -> String {
+    format!("{APP_NAME} {}", app.package_info().version)
+}
+
+fn release_url(version: &str) -> String {
+    format!("{REPOSITORY}/releases/tag/v{version}")
+}
+
+/// Query keys match the field ids in `.github/ISSUE_TEMPLATE/bug_report.yml`.
+fn bug_report_url(version: &str) -> String {
+    format!("{REPOSITORY}/issues/new?template=bug_report.yml&version={version}&os={}", std::env::consts::OS)
+}
+
+fn open_link(app: &AppHandle, url: &str) {
+    if let Err(error) = app.opener().open_url(url, None::<&str>) {
+        show_message(app, format!("Couldn't open {url}: {error}"));
+    }
 }
 
 fn app_marker(app: &AppHandle, name: &str) -> Option<PathBuf> {
@@ -261,23 +355,45 @@ fn quit(app: &AppHandle) {
 }
 
 fn build_tray(app: &AppHandle, autostart_on: bool) -> tauri::Result<()> {
-    let version = MenuItem::with_id(app, "version", format!("{APP_NAME} {}", app.package_info().version), false, None::<&str>)?;
+    let current = app.package_info().version.to_string();
+    let version = MenuItem::with_id(app, "version", format!("{APP_NAME} {current}"), false, None::<&str>)?;
     let open = MenuItem::with_id(app, "open", format!("Open {APP_NAME}"), true, None::<&str>)?;
-    let check = MenuItem::with_id(app, "check-updates", "Check for updates", true, None::<&str>)?;
+    let check = MenuItem::with_id(app, "check-updates", CHECK_FOR_UPDATES, true, None::<&str>)?;
     let autostart = CheckMenuItem::with_id(app, "autostart", "Start with Windows", true, autostart_on, None::<&str>)?;
-    let quit_item = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
-    let separator = PredefinedMenuItem::separator(app)?;
-    let menu = Menu::with_items(app, &[&version, &open, &check, &autostart, &separator, &quit_item])?;
+    let whats_new = MenuItem::with_id(app, "whats-new", format!("What's new in {current}"), true, None::<&str>)?;
+    let report_bug = MenuItem::with_id(app, "report-bug", "Report a bug", true, None::<&str>)?;
+    let help = Submenu::with_items(app, "Help", true, &[&whats_new, &report_bug])?;
+    let quit_item = MenuItem::with_id(app, "quit", format!("Quit {APP_NAME}"), true, None::<&str>)?;
+    let menu = Menu::with_items(
+        app,
+        &[
+            &version,
+            &open,
+            &PredefinedMenuItem::separator(app)?,
+            &check,
+            &autostart,
+            &help,
+            &PredefinedMenuItem::separator(app)?,
+            &quit_item,
+        ],
+    )?;
+    if let Ok(mut slot) = app.state::<AppState>().update_menu_item.lock() {
+        *slot = Some(check);
+    }
     let mut tray = TrayIconBuilder::with_id(TRAY_ID)
-        .tooltip(APP_NAME)
+        .tooltip(tray_tooltip(app))
         .menu(&menu)
         .show_menu_on_left_click(false)
         .on_menu_event(move |app, event| match event.id.as_ref() {
             "open" => show_main(app),
             "check-updates" => {
-                tauri::async_runtime::spawn(check_for_update(app.clone()));
+                if !restart_to_update(app) {
+                    tauri::async_runtime::spawn(check_for_update(app.clone()));
+                }
             }
             "autostart" => set_autostart(app, autostart.is_checked().unwrap_or(false)),
+            "whats-new" => open_link(app, &release_url(&app.package_info().version.to_string())),
+            "report-bug" => open_link(app, &bug_report_url(&app.package_info().version.to_string())),
             "quit" => quit(app),
             _ => {}
         })
@@ -332,6 +448,7 @@ pub fn run() {
             let handle = app.handle().clone();
             let autostart_on = apply_autostart_choice(&handle);
             build_tray(&handle, autostart_on)?;
+            watch_for_updates(handle.clone());
             #[cfg(windows)]
             if let Some(window) = app.get_webview_window(MAIN_WINDOW) {
                 disable_browser_keys(&window);
@@ -351,7 +468,13 @@ pub fn run() {
 
 #[cfg(test)]
 mod tests {
-    use super::is_web_url;
+    use super::{bug_report_url, is_web_url, release_url};
+
+    #[test]
+    fn help_links_carry_the_version() {
+        assert_eq!(release_url("0.2.0"), "https://github.com/ttncode/boost-focus-timer/releases/tag/v0.2.0");
+        assert!(bug_report_url("0.2.0").contains("template=bug_report.yml&version=0.2.0&os="));
+    }
 
     #[test]
     fn only_web_links_may_open() {

@@ -1,0 +1,6 @@
+{
+  "files": [
+    { "path": "package.json", "field": "version" },
+    { "path": "desktop/Cargo.toml", "field": "package.version" }
+  ]
+}

@@ -8,6 +8,7 @@ import { useHotkey, useHotkeyLabel, useHotkeys } from "../hotkeys/HotkeysProvide
 import type { Tab } from "../types";
 import { desktopNotificationsOn, isDesktopApp, isPopupView, openFullPage, setDesktopNotificationsOn } from "../lib/extension";
 import { BackupItems } from "./BackupItems";
+import { ReleaseInfo } from "./ReleaseInfo";
 import { SoundsPanel } from "./SoundsPanel";
 import { MOBILE_NAV_OFFSET, MOBILE_QUERY, useMediaQuery } from "./use-media-query";
 import { useDialog } from "../dialogs/DialogProvider";
@@ -206,6 +207,7 @@ export function StartMenu({ onNavigate }: { onNavigate(tab: Tab): void }) {
                 <BackupItems className={SUB_ITEM} />
               </div>
             ) : null}
+            <ReleaseInfo />
           </div>
         </div>
       ) : null}

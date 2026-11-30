@@ -7,6 +7,7 @@
 A calm, keyboard-friendly focus timer with to-dos, habits, goals and session history.
 Runs as a Windows desktop app, a web app or a browser extension, and keeps every bit of data on your own device.
 
+![Release](https://img.shields.io/github/v/release/ttncode/boost-focus-timer)
 [![CI](https://github.com/ttncode/boost-focus-timer/actions/workflows/ci.yml/badge.svg)](https://github.com/ttncode/boost-focus-timer/actions/workflows/ci.yml)
 ![Node 24+](https://img.shields.io/badge/node-%E2%89%A524-339933?logo=node.js&logoColor=white)
 ![Next.js 16](https://img.shields.io/badge/Next.js-16-000000?logo=next.js)
@@ -34,6 +35,53 @@ Runs as a Windows desktop app, a web app or a browser extension, and keeps every
 | --- | --- | --- |
 | <img src="docs/screenshots/animations.png" alt="Animation picker with Coffee Cup, Battery and Rocket cards" width="270"> | <img src="docs/screenshots/todos.png" alt="To-do list with time estimates, totals and a backlog drop zone" width="270"> | <img src="docs/screenshots/focus-summary.png" alt="Focus summary with a daily focus bar chart and metric cards" width="270"> |
 
+## Install
+
+### Windows desktop app (recommended)
+
+1. Download `Boost.Focus.Timer_<version>_x64-setup.exe` from [the latest release](https://github.com/ttncode/boost-focus-timer/releases/latest).
+2. Run it. Windows may show *Windows protected your PC*, because the installer is not code-signed: click **More info → Run anyway**. It installs for your account only, so no admin rights are needed.
+3. The app opens, adds an icon to the system tray and starts with Windows from then on.
+
+Click the tray icon to bring it back. Closing the window (X) only hides it, so a running session and its notification carry on; to quit, right-click the tray icon → **Quit Boost Focus Timer**. Turn off **Start with Windows** in the same menu if you don't want it at sign-in.
+
+The desktop app starts with empty data; it cannot read what the browser extension or web app stored. To move or back up your data, use **Menu → Settings → Export data** and **Import data**.
+
+### Browser extension
+
+The extension is the same app packaged for Chromium-based browsers (Chrome, Edge, Brave, Opera). It is not in any web store yet.
+
+1. Download `boost-focus-timer-extension-<version>.zip` from [the latest release](https://github.com/ttncode/boost-focus-timer/releases/latest) and unzip it to a folder you keep. To build it yourself instead, run `npm run build:extension`, which writes `dist/extension/`.
+2. Open `chrome://extensions` (or `edge://extensions`) and turn on **Developer mode**.
+3. Click **Load unpacked** and select the unzipped folder.
+4. Click the toolbar icon to open the timer in its own **popup window** (a compact layout of the same app) with a taskbar icon; it remembers its size and position. Use the ⤢ button in its top bar, or <kbd>Alt</kbd>+<kbd>Enter</kbd>, to open the **full page** in a tab; an existing tab is focused instead of opening a second one.
+5. Optional: assign a global shortcut for **Open Boost Focus Timer** at `chrome://extensions/shortcuts`.
+
+A session keeps running when the popup closes: reopening it continues the countdown, and the extension shows the "Focus session complete" / "Break is over" notification even while the popup is closed (the end chime only plays if the app is open). Popup and full page share the same data, which lives in the extension's own storage, separate from the web app's. Firefox is not supported yet.
+
+Permissions: **notifications** and **alarms** announce a session's end while the popup is closed; **storage** keeps that notification's text until the alarm fires.
+
+Every release lists `SHA256SUMS.txt`; check a download with `sha256sum -c SHA256SUMS.txt --ignore-missing`. The installer also carries build provenance: `gh attestation verify <file> -R ttncode/boost-focus-timer`.
+
+## Update
+
+- **Desktop app**: it checks for a new version at start and once a day. When one is ready, the tray menu shows **Restart to update to X.Y.Z**. To check now, right-click the tray icon → **Check for updates**; the app asks before installing and never installs while a session is running. If the check fails, the dialog names the reason; download the installer from [the latest release](https://github.com/ttncode/boost-focus-timer/releases/latest) and run it over the installed app, which keeps your data.
+- **Extension**: download the new zip, unzip it over the same folder, then click **Reload** on the extension at `chrome://extensions`. Loading it from a different folder creates a new, empty extension, so export your data first if you do.
+
+The version you run is shown at the bottom of the menu, with links to **What's new** and **Report a bug**; on desktop it is also the first item of the tray menu.
+
+## Uninstall
+
+- **Desktop app**: Windows **Settings → Apps → Installed apps → Boost Focus Timer → Uninstall**. Your data stays in `%LOCALAPPDATA%\com.ttncode.boostfocustimer` unless you tick **Delete the application data**; delete that folder to remove it by hand.
+- **Extension**: **Remove** at `chrome://extensions`. This deletes its data, so export it first.
+- **Web app**: clear the site data for the app's address in your browser.
+
+## Support
+
+- Bugs: [open a bug report](https://github.com/ttncode/boost-focus-timer/issues/new?template=bug_report.yml), or use **Report a bug** in the app, which fills in the version.
+- Ideas: [request a feature](https://github.com/ttncode/boost-focus-timer/issues/new?template=feature_request.yml).
+- Security issues: report them privately as described in [SECURITY.md](SECURITY.md).
+
 ## Quick start
 
 Requirements: **Node.js 24 or newer** (see `.nvmrc`) and npm.
@@ -46,35 +94,6 @@ npm run dev
 ```
 
 Open <http://localhost:3000>. To serve an optimized build instead, run `npm run build && npm start`.
-
-## Install the Windows desktop app
-
-1. Download `Boost.Focus.Timer_<version>_x64-setup.exe` from [Releases](https://github.com/ttncode/boost-focus-timer/releases/latest).
-2. Run it. Windows may warn about an unknown publisher the first time, because the installer is not code-signed: click **More info**, then **Run anyway**. It installs for your account only, so no admin rights are needed.
-3. The app opens, adds an icon to the system tray and starts with Windows from then on.
-
-Click the tray icon to bring it back. Closing the window (X) only hides it, so a running session and its notification carry on; to quit, right-click the tray icon → **Quit**. Turn off **Start with Windows** in the same menu if you don't want it at sign-in.
-
-To update, right-click the tray icon → **Check for updates**. The app asks before installing, and does not install while a session is running.
-
-The desktop app starts with empty data; it cannot read what the browser extension or web app stored. To move or back up your data, use **Menu → Settings → Export data** and **Import data**.
-
-## Install as a browser extension
-
-The extension is the same app packaged for Chromium-based browsers (Chrome, Edge, Brave, Opera).
-
-```bash
-npm run build:extension
-```
-
-This writes an unpacked extension to `dist/extension/` and a zip to `dist/boost-focus-timer-extension-<version>.zip`.
-
-1. Open `chrome://extensions` (or `edge://extensions`) and turn on **Developer mode**.
-2. Click **Load unpacked** and select `dist/extension`.
-3. Click the toolbar icon to open the timer in its own **popup window** (a compact layout of the same app) with a taskbar icon; it remembers its size and position. Use the ⤢ button in its top bar, or <kbd>Alt</kbd>+<kbd>Enter</kbd>, to open the **full page** in a tab; an existing tab is focused instead of opening a second one.
-4. Optional: assign a global shortcut for **Open Boost Focus Timer** at `chrome://extensions/shortcuts`.
-
-A session keeps running when the popup closes: reopening it continues the countdown, and the extension shows the "Focus session complete" / "Break is over" notification even while the popup is closed (the end chime only plays if the app is open). Popup and full page share the same data, which lives in the extension's own storage, separate from the web app's. Firefox is not supported yet.
 
 ## Keyboard shortcuts
 
@@ -149,4 +168,4 @@ Built with Next.js 16, React 19, TypeScript, Tailwind CSS 4, dnd-kit and Rechart
 
 ## Status
 
-Personal project, used daily by its author. The coffee-cup animation frames in `public/animations/coffee-cup/` are third-party artwork kept for private, personal use only; do not redistribute them. Not affiliated with any company or product of a similar name. There is no open-source license yet, so all rights are reserved; ask before reusing the code.
+Personal project, used daily by its author. The coffee-cup animation frames in `public/animations/coffee-cup/` are third-party artwork kept for private, personal use only; do not redistribute them. Not affiliated with any company or product of a similar name. The code is under the [MIT license](LICENSE); that license does not cover the coffee-cup frames.
