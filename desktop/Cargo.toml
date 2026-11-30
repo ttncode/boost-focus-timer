@@ -1,6 +1,6 @@
 [package]
 name = "boost-focus-timer"
-version = "0.1.0"
+version = "0.2.0"
 description = "A calm focus timer with to-dos, habits, goals and session history"
 edition = "2021"
 publish = false
