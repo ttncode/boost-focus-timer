@@ -71,7 +71,8 @@ export function HotkeysProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      if (isCapturing.current || event.isComposing) return;
+      // A held key repeats about 30 times a second, which would toggle an action on and off.
+      if (isCapturing.current || event.isComposing || event.repeat) return;
       const combo = comboFromEvent(event);
       if (!combo) return;
       if (!hasCommandModifier(combo) && isEditableTarget(event.target)) return;

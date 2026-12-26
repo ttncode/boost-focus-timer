@@ -112,7 +112,7 @@ function DayCell({ props, date }: { props: HabitCardProps; date: Date }) {
           e.stopPropagation();
           props.onOpenNote(date);
         }}
-        className={"absolute top-1 right-1 p-1 rounded bg-gray-900/0 hover:bg-gray-900/80 transition-all opacity-0 group-hover:opacity-100 " + (note ? "text-blue-400" : "text-gray-400")}
+        className={"absolute top-1 right-1 p-1 rounded bg-gray-900/0 hover:bg-gray-900/80 transition-all opacity-0 group-hover:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100 " + (note ? "text-blue-400" : "text-gray-400")}
         title="Add note"
       >
         <MessageSquare className="w-3 h-3" />

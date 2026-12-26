@@ -103,7 +103,7 @@ function AppShell() {
 
   const focusWithTodo = (title: string, minutes: number) => {
     const timer = timerRef.current;
-    if (timer && (timer.isTimerRunning() || timer.isBreakRunning())) {
+    if (timer?.hasUnfinishedSession()) {
       setPendingTodo({ title, minutes });
     } else {
       timer?.setGoalAndMinutes(title, minutes);

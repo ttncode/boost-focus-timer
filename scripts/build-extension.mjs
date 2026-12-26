@@ -79,6 +79,8 @@ function writeManifest() {
     short_name: "Boost",
     version,
     description,
+    // background.js uses chrome.runtime.getContexts, which older versions lack.
+    minimum_chrome_version: "116",
     icons,
     // notifications + alarms: the background worker announces a session's end even with the popup closed;
     // storage: it keeps that notification's text in chrome.storage.session until the alarm fires.

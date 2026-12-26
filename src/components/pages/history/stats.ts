@@ -56,11 +56,11 @@ export function sessionStart(session: FocusSession): Date {
   return new Date(session.start_time ?? session.created_at);
 }
 
-function focusOnly(report: SessionReport): SessionReport {
+export function focusOnly(report: SessionReport): SessionReport {
   return { ...report, sessions: report.sessions.filter((s) => s.session_type === "focus") };
 }
 
-function startOfWeekWithOffset(weekOffset: number): Date {
+export function startOfWeekWithOffset(weekOffset: number): Date {
   const now = new Date();
   const start = new Date(now);
   const dayOfWeek = now.getDay();
@@ -145,11 +145,12 @@ export function calculateComparisonStats(report: SessionReport, weekOffset: numb
   const startOfThisWeek = startOfWeekWithOffset(weekOffset);
   const startOfLastWeek = new Date(startOfThisWeek);
   startOfLastWeek.setDate(startOfLastWeek.getDate() - 7);
-  // "This week" has no upper bound, so older weeks include everything after them.
-  const thisWeekSessions = focus.sessions.filter((s) => sessionStart(s) >= startOfThisWeek);
+  const endOfThisWeek = new Date(startOfThisWeek);
+  endOfThisWeek.setDate(endOfThisWeek.getDate() + 7);
+  const thisWeekSessions = focus.sessions.filter((s) => inRange(s, startOfThisWeek, endOfThisWeek));
   const lastWeekSessions = focus.sessions.filter((s) => inRange(s, startOfLastWeek, startOfThisWeek));
   return {
-    thisWeek: { minutes: Math.round(focusMinutes(focus, { start: startOfThisWeek, end: new Date() })), sessions: thisWeekSessions.length },
+    thisWeek: { minutes: Math.round(focusMinutes(focus, { start: startOfThisWeek, end: endOfThisWeek })), sessions: thisWeekSessions.length },
     lastWeek: { minutes: Math.round(focusMinutes(focus, { start: startOfLastWeek, end: startOfThisWeek })), sessions: lastWeekSessions.length },
   };
 }
@@ -284,14 +285,21 @@ export function activeSegments(
   pauses: { start: string; end: string | null }[],
 ): { start: Date; end: Date }[] | null {
   if (!session.start_time || !session.end_time || pauses.length === 0) return null;
+  const sessionStartMs = new Date(session.start_time).getTime();
+  const sessionEndMs = new Date(session.end_time).getTime();
+  // A session edited in History keeps its old pauses, so each is cut to the session's new times.
+  const withinSession = (time: string) => Math.min(Math.max(new Date(time).getTime(), sessionStartMs), sessionEndMs);
+
   const segments: { start: Date; end: Date }[] = [];
-  let currentStart = new Date(session.start_time);
+  let currentStartMs = sessionStartMs;
   pauses.forEach((pause) => {
-    if (pause.end) {
-      segments.push({ start: currentStart, end: new Date(pause.start) });
-      currentStart = new Date(pause.end);
-    }
+    const pauseStartMs = withinSession(pause.start);
+    // A pause never resumed lasted until the session ended.
+    const pauseEndMs = withinSession(pause.end ?? session.end_time ?? pause.start);
+    if (pauseEndMs <= pauseStartMs) return;
+    segments.push({ start: new Date(currentStartMs), end: new Date(pauseStartMs) });
+    currentStartMs = pauseEndMs;
   });
-  segments.push({ start: currentStart, end: new Date(session.end_time) });
-  return segments;
+  segments.push({ start: new Date(currentStartMs), end: new Date(sessionEndMs) });
+  return segments.filter((segment) => segment.end > segment.start);
 }

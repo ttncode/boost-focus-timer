@@ -2,7 +2,8 @@
 
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useState, type ReactNode } from "react";
 import { CheckCircle2, Clock, Pause, Play, RotateCcw, Target, X } from "../icons";
-import { databaseService, type FocusSession, type Tag } from "../lib/database-service";
+import { databaseService, type FocusSession, type SessionPause, type Tag } from "../lib/database-service";
+import { deleteSessionById } from "../pages/history/data";
 import { clearRunningTimer, readRunningTimer, trackRunningTimer, type RunningTimer } from "../lib/extension";
 import { useHotkey, useHotkeyLabel } from "../hotkeys/HotkeysProvider";
 import type { FocusTimerHandle, FocusTimerProps } from "../types";
@@ -38,6 +39,24 @@ const storedFocusMinutes = () => localStorage.getItem("lastFocusDuration") || "2
 const storedBreakMinutes = () => localStorage.getItem("lastBreakDuration") || "5";
 const logError = (what: string) => (error: unknown) => console.error(what, error);
 const SELECTED_ANIMATION_KEY = "selectedAnimation";
+const HEARTBEAT_KEY = "bft:heartbeat";
+
+// Kept out of the sessions table: a heartbeat every few seconds would rewrite the whole history.
+function storeHeartbeat(session: FocusSession): void {
+  localStorage.setItem(HEARTBEAT_KEY, JSON.stringify({ sessionId: session.id, at: Date.now() }));
+}
+
+function lastHeartbeatOf(session: FocusSession): number | null {
+  const stored = JSON.parse(localStorage.getItem(HEARTBEAT_KEY) ?? "null") as { sessionId: string; at: number } | null;
+  if (stored?.sessionId === session.id) return stored.at;
+  return session.last_heartbeat ? new Date(session.last_heartbeat).getTime() : null;
+}
+
+function closedPauseMs(pauses: readonly SessionPause[]): number {
+  return pauses
+    .filter((pause) => pause.pause_end_time)
+    .reduce((sum, pause) => sum + new Date(pause.pause_end_time ?? 0).getTime() - new Date(pause.pause_start_time).getTime(), 0);
+}
 
 function storedAnimation(): AnimationType {
   const stored = localStorage.getItem(SELECTED_ANIMATION_KEY);
@@ -82,27 +101,30 @@ function useCountdown(options: {
   }, [isRunning, startTime, totalMs, titleSuffix]);
 }
 
-/** Rebuilds a paused countdown from an unfinished session row, counting a silent gap as a pause. */
+/**
+ * Rebuilds a paused countdown from an unfinished session row. The time since the app last ran is
+ * recorded as a pause, so it never counts as focus. `finishedAt` is set when no time was left.
+ */
 async function restoreSession(session: FocusSession) {
   if (!session.start_time) {
-    return { countdown: { ...IDLE, minutes: session.planned_duration_minutes }, totalMs: 0, pauseId: null };
+    return { countdown: { ...IDLE, minutes: session.planned_duration_minutes }, totalMs: 0, pauseId: null, finishedAt: null };
   }
   const startedAt = new Date(session.start_time).getTime();
   const totalMs = session.planned_duration_minutes * MINUTE_MS;
   const pauses = await databaseService.getSessionPauses(session.id);
-  const pausedMs = pauses
-    .filter((pause) => pause.pause_end_time)
-    .reduce((sum, pause) => sum + new Date(pause.pause_end_time ?? 0).getTime() - new Date(pause.pause_start_time).getTime(), 0);
-  let pauseId = pauses.find((pause) => !pause.pause_end_time)?.id ?? null;
-  let endedAt = Date.now();
-  const heartbeat = session.last_heartbeat ? new Date(session.last_heartbeat).getTime() : null;
-  if (heartbeat !== null && Date.now() - heartbeat >= STALE_HEARTBEAT_MS) {
-    endedAt = heartbeat;
-    pauseId ??= (await databaseService.createPause(session.id, session.last_heartbeat ?? nowIso())).id;
-  }
+  const pausedMs = closedPauseMs(pauses);
+  const heartbeat = lastHeartbeatOf(session);
+  const isStale = heartbeat !== null && Date.now() - heartbeat >= STALE_HEARTBEAT_MS;
+  const endedAt = isStale ? heartbeat : Date.now();
   const remaining = Math.max(0, totalMs - (endedAt - startedAt - pausedMs));
-  const countdown = remaining > 0 ? { ...IDLE, ...splitMs(remaining) } : { ...IDLE, isCompleted: true };
-  return { countdown, totalMs, pauseId };
+  if (remaining === 0) {
+    const finishedAt = new Date(startedAt + pausedMs + totalMs).toISOString();
+    return { countdown: { ...IDLE, isCompleted: true }, totalMs, pauseId: null, finishedAt };
+  }
+
+  const openPause = pauses.find((pause) => !pause.pause_end_time);
+  const pause = openPause ?? (await databaseService.createPause(session.id, new Date(endedAt).toISOString()));
+  return { countdown: { ...IDLE, ...splitMs(remaining) }, totalMs, pauseId: pause.id, finishedAt: null };
 }
 
 const BUTTON_BASE = "flex items-center gap-2 text-white rounded-xl font-medium transition-all transform hover:scale-105 active:scale-95";
@@ -250,9 +272,13 @@ export const FocusTimer = forwardRef<FocusTimerHandle, FocusTimerProps>(function
       const [latest] = await databaseService.getUserFocusSessions(1);
       const running = readRunningTimer();
       if (running && latest && (await continueRunningTimer(running, latest))) return;
-      if (!latest || latest.completed || Date.now() - new Date(latest.created_at).getTime() >= RESTORE_WINDOW_MS) return;
+      if (!latest || latest.completed || latest.session_type !== "focus") return;
+      if (Date.now() - new Date(latest.created_at).getTime() >= RESTORE_WINDOW_MS) return;
       const restored = await restoreSession(latest);
-      setSession(latest);
+      const finished = restored.finishedAt
+        ? await databaseService.updateFocusSession(latest.id, { end_time: restored.finishedAt, completed: true })
+        : null;
+      setSession(finished ?? latest);
       setGoal(latest.goal);
       setInputMinutes(String(latest.planned_duration_minutes));
       setHasStarted(true);
@@ -299,6 +325,8 @@ export const FocusTimer = forwardRef<FocusTimerHandle, FocusTimerProps>(function
 
   const resetTimer = () => {
     document.title = DEFAULT_TITLE;
+    // An unfinished row left behind would be restored as a paused session on the next start.
+    if (session && !session.completed) deleteSessionById(session.id).catch(logError("Failed to delete the reset session:"));
     resetAll();
     rerollAnimation();
   };
@@ -316,10 +344,10 @@ export const FocusTimer = forwardRef<FocusTimerHandle, FocusTimerProps>(function
     resetTimer();
   };
 
-  const completeSession = async () => {
+  const completeSession = async (endTime = nowIso()) => {
     if (!session || session.completed) return;
     try {
-      const done = await databaseService.updateFocusSession(session.id, { end_time: nowIso(), completed: true });
+      const done = await databaseService.updateFocusSession(session.id, { end_time: endTime, completed: true });
       setSession(done);
       await reportTodayMinutes();
     } catch (error) {
@@ -327,10 +355,10 @@ export const FocusTimer = forwardRef<FocusTimerHandle, FocusTimerProps>(function
     }
   };
 
-  const completeBreakSession = async () => {
+  const completeBreakSession = async (endTime = nowIso()) => {
     if (!breakSession) return;
     await databaseService
-      .updateFocusSession(breakSession.id, { end_time: nowIso(), completed: true })
+      .updateFocusSession(breakSession.id, { end_time: endTime, completed: true })
       .catch(logError("Failed to complete break session:"));
   };
 
@@ -341,7 +369,7 @@ export const FocusTimer = forwardRef<FocusTimerHandle, FocusTimerProps>(function
   };
 
   const sendHeartbeat = useCallback((target: FocusSession | null) => {
-    if (target) databaseService.updateFocusSession(target.id, { last_heartbeat: nowIso() }).catch(logError("Heartbeat failed:"));
+    if (target) storeHeartbeat(target);
   }, []);
 
   useEffect(() => {
@@ -367,7 +395,8 @@ export const FocusTimer = forwardRef<FocusTimerHandle, FocusTimerProps>(function
       notify("Focus session complete", `${goal.trim() || "Nice work"} · time for a break.`);
       setFocusStart(null);
       setFocus({ ...IDLE, isCompleted: true });
-      void completeSession();
+      // The planned end, not now: a tick delayed by sleep or a throttled tab must not add focus time.
+      void completeSession(focusStart === null ? nowIso() : new Date(focusStart + focusTotalMs).toISOString());
     },
   });
 
@@ -395,7 +424,7 @@ export const FocusTimer = forwardRef<FocusTimerHandle, FocusTimerProps>(function
     onComplete: () => {
       playSound("breakEnd");
       notify("Break is over", "Ready for the next focus session?");
-      void completeBreakSession();
+      void completeBreakSession(breakStart === null ? nowIso() : new Date(breakStart + breakTotalMs).toISOString());
       finishBreak();
     },
   });
@@ -453,11 +482,29 @@ export const FocusTimer = forwardRef<FocusTimerHandle, FocusTimerProps>(function
     setFocus({ ...IDLE, isCompleted: true });
   };
 
+  /** Reopens a finished session for `extraMinutes`; the wait since it finished is recorded as a pause. */
+  const reopenSession = async (finished: FocusSession, extraMinutes: number): Promise<FocusSession> => {
+    if (!finished.start_time || !finished.end_time) {
+      return databaseService.updateFocusSession(finished.id, { completed: false, end_time: null });
+    }
+    const pausedMs = closedPauseMs(await databaseService.getSessionPauses(finished.id));
+    const focusedMs = new Date(finished.end_time).getTime() - new Date(finished.start_time).getTime() - pausedMs;
+
+    const wait = await databaseService.createPause(finished.id, finished.end_time);
+    await databaseService.updatePauseEndTime(wait.id, nowIso());
+
+    return databaseService.updateFocusSession(finished.id, {
+      completed: false,
+      end_time: null,
+      planned_duration_minutes: Math.round(focusedMs / MINUTE_MS) + extraMinutes,
+    });
+  };
+
   const extendFocus = async () => {
     const minutes = parseInt(extendMinutes);
     if (isNaN(minutes) || minutes <= 0) return void dialog.alert("Please enter a valid number of minutes");
     try {
-      if (session) setSession(await databaseService.updateFocusSession(session.id, { completed: false, end_time: null }));
+      if (session) setSession(await reopenSession(session, minutes));
       setFocus({ minutes, seconds: 0, isRunning: true, isCompleted: false });
       setFocusStart(Date.now());
       setFocusTotalMs(minutes * MINUTE_MS);
@@ -512,8 +559,7 @@ export const FocusTimer = forwardRef<FocusTimerHandle, FocusTimerProps>(function
   };
 
   useImperativeHandle(ref, () => ({
-    isTimerRunning: () => focus.isRunning,
-    isBreakRunning: () => breakTimer.isRunning,
+    hasUnfinishedSession: () => (hasStarted && !focus.isCompleted) || isOnBreak,
     setGoalAndMinutes: (nextGoal, minutes) => {
       setFocus(IDLE);
       setHasStarted(false);
@@ -568,7 +614,7 @@ export const FocusTimer = forwardRef<FocusTimerHandle, FocusTimerProps>(function
     hasStarted,
     showDirectBreak,
     isCompleted: active.isCompleted,
-    totalSeconds: parseInt(inputForPhase) * 60,
+    totalSeconds: (isOnBreak ? breakTotalMs : focusTotalMs) / 1000 || parseInt(inputForPhase) * 60,
     currentSeconds: active.minutes * 60 + active.seconds,
   };
 

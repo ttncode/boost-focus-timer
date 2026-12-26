@@ -122,7 +122,7 @@ function ArchivedHabits({ habits, onRestore, onDelete }: { habits: readonly Habi
   useHotkey("list.archived", () => setOpen((current) => !current), habits.length > 0);
   const archivedCombo = useHotkeyLabel("list.archived");
   if (habits.length === 0) return null;
-  const iconButton = "text-gray-500 transition-colors p-2 rounded-lg hover:bg-gray-800 opacity-0 group-hover:opacity-100";
+  const iconButton = "text-gray-500 transition-colors p-2 rounded-lg hover:bg-gray-800 opacity-0 group-hover:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100";
   return (
     <div className="mt-8">
       <button onClick={() => setOpen(!open)} title={hotkeyHint(open ? "Hide archived" : "Show archived", archivedCombo)} className="text-sm text-gray-400 hover:text-white transition-colors flex items-center gap-2 mx-auto mb-4">

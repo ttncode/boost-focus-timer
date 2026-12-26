@@ -25,9 +25,9 @@ const snapshot = (storage: Storage) =>
   Object.fromEntries(Array.from({ length: storage.length }, (_, index) => [storage.key(index), storage.getItem(storage.key(index) ?? "")]));
 
 test("a backup round-trips every entry except the running countdown", () => {
-  const source = fakeStorage({ "bft:db:todos": "[1]", lastFocusDuration: "25", "bft:runningTimer": "{}" });
+  const source = fakeStorage({ "bft:db:todos": '[{"id":"1"}]', lastFocusDuration: "25", "bft:runningTimer": "{}" });
   const entries = parseBackup(createBackup(source, EXPORT_DATE));
-  assert.deepEqual(entries, { "bft:db:todos": "[1]", lastFocusDuration: "25" });
+  assert.deepEqual(entries, { "bft:db:todos": '[{"id":"1"}]', lastFocusDuration: "25" });
 });
 
 test("the file name carries the export date", () => {
@@ -43,6 +43,9 @@ test("anything but a readable backup is refused", () => {
     JSON.stringify({ app: "boost-focus-timer", version: 2, data: {} }),
     JSON.stringify({ app: "boost-focus-timer", version: 1, data: [] }),
     JSON.stringify({ app: "boost-focus-timer", version: 1, data: { key: 1 } }),
+    JSON.stringify({ app: "boost-focus-timer", version: 1, data: { "bft:db:user_data": "{}" } }),
+    JSON.stringify({ app: "boost-focus-timer", version: 1, data: { "bft:db:user_data": "not json" } }),
+    JSON.stringify({ app: "boost-focus-timer", version: 1, data: { "bft:db:user_data": "[1]" } }),
   ];
   invalid.forEach((text) => assert.equal(parseBackup(text), null, text));
 });
