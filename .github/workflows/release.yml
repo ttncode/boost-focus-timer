@@ -14,12 +14,25 @@ jobs:
     timeout-minutes: 5
     permissions:
       contents: write
+      actions: read
     outputs:
       release-id: ${{ steps.create.outputs.release-id }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          # Full history, so the tag can be checked against main.
+          fetch-depth: 0
+
+      - name: Check the tag is on main and CI passed for it
+        run: |
+          git merge-base --is-ancestor "$GITHUB_SHA" origin/main \
+            || { echo "::error::$GITHUB_REF_NAME is not on main"; exit 1; }
+          passed="$(gh run list --workflow ci.yml --commit "$GITHUB_SHA" --status success --json databaseId --jq length)"
+          [ "$passed" -gt 0 ] \
+            || { echo "::error::CI has not passed for $GITHUB_SHA. Wait for it, then re-run this job."; exit 1; }
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Check the tag matches every versioned file
         run: scripts/bump-version.sh --check "$GITHUB_REF_NAME"
@@ -140,6 +153,8 @@ jobs:
         run: |
           mkdir assets && cd assets
           gh release download "$GITHUB_REF_NAME" -R "$GITHUB_REPOSITORY"
+          # A re-run downloads the list made by the earlier run, which must not be hashed into the new one.
+          rm -f SHA256SUMS.txt
           sha256sum -- * > SHA256SUMS.txt
           cat SHA256SUMS.txt
           gh release upload "$GITHUB_REF_NAME" -R "$GITHUB_REPOSITORY" SHA256SUMS.txt --clobber

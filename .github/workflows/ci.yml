@@ -88,8 +88,8 @@ jobs:
       - name: Install tauri-driver and Edge driver
         shell: pwsh
         run: |
-          cargo install tauri-driver --locked
-          cargo install --git https://github.com/chippers/msedgedriver-tool
+          cargo install tauri-driver --locked --version 2.2.0
+          cargo install --git https://github.com/chippers/msedgedriver-tool --rev 8c4b34f51b45f5cf08013366d703de464ab871d1
           & "$HOME\.cargo\bin\msedgedriver-tool.exe"
 
       - name: End-to-end tests

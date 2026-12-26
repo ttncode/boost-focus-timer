@@ -21,6 +21,7 @@ const MAIN_WINDOW: &str = "main";
 const HIDDEN_ARG: &str = "--hidden";
 const AUTOSTART_OFF_MARKER: &str = "autostart-off";
 const CLOSE_NOTICE_MARKER: &str = "close-notice-shown";
+const REOPEN_AFTER_UPDATE_MARKER: &str = "reopen-after-update";
 const TRAY_ID: &str = "main";
 const END_POLL: Duration = Duration::from_secs(1);
 const SESSION_RUNNING_MESSAGE: &str = "A session is running. Check again when it has finished.";
@@ -136,9 +137,18 @@ fn install_update(app: &AppHandle, update: Update, bytes: Vec<u8>) {
     }
     hide_main(app);
     std::thread::sleep(STORAGE_COMMIT_WAIT);
+    // The installer relaunches the app with this run's arguments, so a run started hidden by
+    // Windows sign-in would come back hidden in the tray.
+    let reopen_marker = app_marker(app, REOPEN_AFTER_UPDATE_MARKER);
+    if let Some(marker) = &reopen_marker {
+        write_marker(marker);
+    }
     match update.install(bytes) {
         Ok(()) => app.restart(),
         Err(error) => {
+            if let Some(marker) = &reopen_marker {
+                let _ = std::fs::remove_file(marker);
+            }
             show_main(app);
             show_message(app, format!("Couldn't install the update: {error}"));
         }
@@ -286,6 +296,11 @@ fn open_link(app: &AppHandle, url: &str) {
 
 fn app_marker(app: &AppHandle, name: &str) -> Option<PathBuf> {
     app.path().app_data_dir().ok().map(|dir| dir.join(name))
+}
+
+/// True when the marker existed; it is removed, so it answers once.
+fn take_marker(app: &AppHandle, name: &str) -> bool {
+    app_marker(app, name).is_some_and(|marker| std::fs::remove_file(marker).is_ok())
 }
 
 fn write_marker(marker: &Path) {
@@ -456,8 +471,9 @@ pub fn run() {
             let clicked = handle.clone();
             app.notification().on_action(move |_| show_main(&clicked))?;
             start_end_timer(handle.clone());
+            let reopened_after_update = take_marker(&handle, REOPEN_AFTER_UPDATE_MARKER);
             let started_hidden = std::env::args().any(|arg| arg == HIDDEN_ARG);
-            if !started_hidden {
+            if reopened_after_update || !started_hidden {
                 show_main(&handle);
             }
             Ok(())

@@ -4,6 +4,27 @@ All notable changes to Boost Focus Timer are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- Focus time is no longer over-counted: a session that finishes while the computer sleeps ends at its planned time, the wait before **Extend** is not counted, and a reload records the gap as a pause.
+- Reloading during an extended session no longer loses the session, a reset session no longer comes back after a reload, and an interrupted break is no longer restored as a focus session.
+- Starting a to-do while a session is paused asks before replacing it.
+- When a change cannot be saved because storage is full, the screen now puts it back instead of showing it as saved.
+- A to-do moved between the main list and the backlog stays there, and lands on the row you dropped it on.
+- Import refuses backup files whose tables are damaged instead of leaving a page loading forever.
+- Changes made in one window (popup and full page, or two tabs) now show in the other.
+- Focus summary: past weeks in **You vs. You** no longer include later weeks and no longer depend on how far the list is scrolled; day totals leave out breaks; editing or deleting a session updates the charts; a session with several tags counts once in the tag totals; **Focus Time by Tag** no longer loads forever without tags. The **7 Days** cards are now labelled **This week**, which is what they count.
+- Dialogs: Enter on **Cancel** cancels, Tab stays inside the dialog, and shortcuts no longer act behind it. A held shortcut fires once.
+- Edit, archive and delete buttons on goals and habits show on touch screens.
+- Deleting a session, goal or Boost post also deletes its pauses, comments or likes. Deleting a post asks first.
+- Extension: the popup opens at its default place when its saved position is off-screen.
+- Desktop: the app opens its window again after it installs an update. Before, an app that had started with Windows came back hidden in the tray.
+
+### Changed
+
+- A release is built only from a tag on `main` whose CI run passed, and the version script refuses a version lower than the latest tag.
+- Updated dependencies with known vulnerabilities.
+
 ## [0.2.0] - 2026-11-30
 
 ### Added

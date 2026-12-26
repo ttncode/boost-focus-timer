@@ -4,8 +4,7 @@ export type Tab = "timer" | "todos" | "habits" | "goals" | "boost" | "history" |
 export interface FocusTimerHandle {
   setGoalAndMinutes(goal: string, minutes: number): void;
   resetTimer(): void;
-  isTimerRunning(): boolean;
-  isBreakRunning(): boolean;
+  hasUnfinishedSession(): boolean;
 }
 
 export interface FocusTimerProps {

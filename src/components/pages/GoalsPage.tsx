@@ -150,6 +150,12 @@ export function GoalsPage({ userId }: { userId: string }) {
     if (!(await dialog.confirm(DELETE_GOAL_PROMPT, { confirmLabel: "Delete", destructive: true }))) return;
     setGoals((prev) => prev.filter((g) => g.id !== id));
     deleteUserDataRow(id);
+    localDb
+      .from("user_data")
+      .delete()
+      .eq("type", "goal_comment")
+      .eq("data->goal_id", id)
+      .then(({ error }) => error && console.error("Error deleting the goal's comments:", error));
   };
 
   const toggleComplete = (goal: Goal) =>
@@ -316,7 +322,7 @@ export function GoalsPage({ userId }: { userId: string }) {
                   </div>
                   <button
                     onClick={() => updateGoal(goal.id, { archived: false })}
-                    className="text-gray-500 hover:text-yellow-500 transition-colors opacity-0 group-hover:opacity-100 shrink-0"
+                    className="text-gray-500 hover:text-yellow-500 transition-colors opacity-0 group-hover:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100 shrink-0"
                     title="Unarchive goal"
                   >
                     <ArchiveRestore size={20} />

@@ -39,11 +39,16 @@ const STORAGE_PREFIX = "bft:db:";
 /** Dispatched on `window` when a change could not be saved, in practice because storage is full. */
 export const STORAGE_WRITE_FAILED_EVENT = "bft:storage-write-failed";
 
+function parseRows(raw: string | null): Row[] {
+  const parsed: unknown = raw ? JSON.parse(raw) : [];
+  if (!Array.isArray(parsed)) throw new Error("not a list of rows");
+  return parsed as Row[];
+}
+
 function readTable(table: string): Row[] {
   if (typeof window === "undefined") return [];
   try {
-    const raw = window.localStorage.getItem(STORAGE_PREFIX + table);
-    return raw ? (JSON.parse(raw) as Row[]) : [];
+    return parseRows(window.localStorage.getItem(STORAGE_PREFIX + table));
   } catch (error) {
     console.error(`local-db: unreadable table "${table}"`, error);
     return [];
@@ -91,6 +96,36 @@ function emit(table: string, payload: Omit<ChangePayload<Row>, "table">): void {
       const matchesEvent = listener.event === "*" || listener.event === payload.eventType;
       if (listener.table === table && matchesEvent) listener.callback({ ...payload, table });
     });
+  });
+}
+
+/** Row-level changes that turn the stored table `before` into `after`. */
+export function changesBetween(before: string | null, after: string | null): Omit<ChangePayload<Row>, "table">[] {
+  const oldRows = new Map(parseRows(before).map((row) => [row.id, row]));
+  const newRows = new Map(parseRows(after).map((row) => [row.id, row]));
+  const changes: Omit<ChangePayload<Row>, "table">[] = [];
+  newRows.forEach((row, id) => {
+    const old = oldRows.get(id);
+    if (!old) changes.push({ eventType: "INSERT", new: row, old: {} });
+    else if (JSON.stringify(old) !== JSON.stringify(row)) changes.push({ eventType: "UPDATE", new: row, old });
+  });
+  oldRows.forEach((row, id) => {
+    if (!newRows.has(id)) changes.push({ eventType: "DELETE", new: {} as Row, old: row });
+  });
+  return changes;
+}
+
+// The browser fires `storage` only in the other windows of the app (popup and full page, two tabs),
+// which would otherwise keep showing, and later save, their stale copy.
+if (typeof window !== "undefined" && "addEventListener" in window) {
+  window.addEventListener("storage", (event) => {
+    if (!event.key?.startsWith(STORAGE_PREFIX)) return;
+    const table = event.key.slice(STORAGE_PREFIX.length);
+    try {
+      changesBetween(event.oldValue, event.newValue).forEach((change) => emit(table, change));
+    } catch (error) {
+      console.error(`local-db: unreadable change to "${table}"`, error);
+    }
   });
 }
 
@@ -234,7 +269,15 @@ export class Query<T extends Row = Row> implements PromiseLike<DbResult<T[]>> {
   }
 
   private async run(): Promise<DbResult<T[]>> {
-    const rows = readTable(this.table);
+    try {
+      return this.runAction(readTable(this.table));
+    } catch (error) {
+      // A failed write, in practice full storage: callers roll their optimistic change back on `error`.
+      return { data: null, error: { message: error instanceof Error ? error.message : String(error) } };
+    }
+  }
+
+  private runAction(rows: Row[]): DbResult<T[]> {
     switch (this.action.kind) {
       case "select":
         return this.runSelect(rows);

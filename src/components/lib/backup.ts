@@ -5,7 +5,8 @@
 
 const BACKUP_APP = "boost-focus-timer";
 const BACKUP_VERSION = 1;
-const DEVICE_ONLY_KEYS: ReadonlySet<string> = new Set(["bft:runningTimer"]);
+const TABLE_KEY_PREFIX = "bft:db:";
+const DEVICE_ONLY_KEYS: ReadonlySet<string> = new Set(["bft:runningTimer", "bft:heartbeat"]);
 
 type Entries = Readonly<Record<string, string>>;
 
@@ -32,6 +33,9 @@ export function createBackup(storage: Storage, date: Date): string {
 
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
 
+// A table that is not a list of rows with ids would leave its page loading forever after import.
+const isTable = (value: unknown): boolean => Array.isArray(value) && value.every((row) => isRecord(row) && typeof row.id === "string");
+
 function parseJson(text: string): unknown {
   try {
     return JSON.parse(text);
@@ -44,7 +48,10 @@ function parseJson(text: string): unknown {
 export function parseBackup(text: string): Entries | null {
   const backup = parseJson(text);
   if (!isRecord(backup) || backup.app !== BACKUP_APP || backup.version !== BACKUP_VERSION || !isRecord(backup.data)) return null;
-  return Object.values(backup.data).every((value) => typeof value === "string") ? (backup.data as Entries) : null;
+  const entries = Object.entries(backup.data);
+  if (!entries.every(([, value]) => typeof value === "string")) return null;
+  const tables = entries.filter(([key]) => key.startsWith(TABLE_KEY_PREFIX)).map(([, value]) => parseJson(value as string));
+  return tables.every(isTable) ? (backup.data as Entries) : null;
 }
 
 /** Replaces all backed-up entries. On failure, usually full storage, puts the old ones back and rethrows. */

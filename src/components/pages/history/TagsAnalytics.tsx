@@ -24,6 +24,11 @@ type ViewMode = "today" | "7days" | "30days" | "90days" | "180days" | "365days" 
 type ChartStyle = "grouped" | "stacked";
 
 type DayRow = { date: Date; dateStr: string; day: string; total: number } & Record<string, number | string | Date>;
+/** One session's minutes in the range, kept so totals count a session with several tags once. */
+interface TaggedSession {
+  minutes: number;
+  tagIds: string[];
+}
 interface Aggregate {
   tag: Tag;
   minutes: number;
@@ -76,9 +81,8 @@ function readSelectedTagIds(): Set<string> {
 
 function formatTime(minutes: number): string {
   if (minutes >= 60) {
-    const hours = Math.floor(minutes / 60);
-    const mins = Math.round(minutes % 60);
-    return hours + "h " + mins + "m";
+    const rounded = Math.round(minutes);
+    return Math.floor(rounded / 60) + "h " + (rounded % 60) + "m";
   }
   return Math.round(minutes) + "m";
 }
@@ -179,7 +183,8 @@ function renderPieLabel(props: PieLabelRenderProps) {
   );
 }
 
-export function TagsAnalytics({ userId }: { userId: string }) {
+/** `refreshKey` changes when a session was edited or deleted, so the charts load again. */
+export function TagsAnalytics({ userId, refreshKey }: { userId: string; refreshKey: number }) {
   const [loading, setLoading] = useState(true);
   const [viewMode, setViewMode] = useState<ViewMode>(() => (readStored("tagsAnalytics_viewMode") as ViewMode | null) || "7days");
   const [displayedViewMode, setDisplayedViewMode] = useState<ViewMode>(viewMode);
@@ -190,11 +195,13 @@ export function TagsAnalytics({ userId }: { userId: string }) {
   const [allTags, setAllTags] = useState<Tag[]>([]);
   const [dailyData, setDailyData] = useState<DayRow[]>([]);
   const [aggregatedData, setAggregatedData] = useState<Aggregate[]>([]);
+  const [taggedSessions, setTaggedSessions] = useState<TaggedSession[]>([]);
 
   useEffect(() => {
     fetchTags(userId, true)
       .then((tags) => {
         setAllTags(tags);
+        if (tags.length === 0) setLoading(false);
         setSelectedTagIds((current) => {
           if (current.size > 0) return current;
           const all = new Set(tags.map((t) => t.id));
@@ -216,6 +223,7 @@ export function TagsAnalytics({ userId }: { userId: string }) {
         if (cancelled) return;
         const data: DayRow[] = [];
         const aggregatedMap = new Map<string, Aggregate>();
+        const sessionsInRange: TaggedSession[] = [];
         for (let i = 0; i < numDays; i++) {
           const dayStart = new Date(startDate);
           dayStart.setDate(dayStart.getDate() + i);
@@ -235,13 +243,14 @@ export function TagsAnalytics({ userId }: { userId: string }) {
           data.forEach((day) => {
             const duration = focusMinutes(report, calendarDay(day.date));
             minutesInRange += duration;
+            // Keyed by id: a tag named "date" or "total" would overwrite the row's own field.
             sessionTags.forEach((tag) => {
-              const currentMinutes = Number(day[tag.name]) || 0;
-              day[tag.name] = Math.round(currentMinutes + duration);
+              day[tag.id] = (Number(day[tag.id]) || 0) + duration;
               day.total += duration;
             });
           });
           if (minutesInRange === 0) return;
+          sessionsInRange.push({ minutes: minutesInRange, tagIds: sessionTags.map((tag) => tag.id) });
           // Once per session, outside the day loop, so a split session is not counted twice.
           sessionTags.forEach((tag) => {
             const existing = aggregatedMap.get(tag.id);
@@ -253,9 +262,15 @@ export function TagsAnalytics({ userId }: { userId: string }) {
         });
 
         data.forEach((day) => {
+          Object.keys(day)
+            .filter((key) => !BASE_KEYS.has(key))
+            .forEach((tagId) => {
+              day[tagId] = Math.round(Number(day[tagId]));
+            });
           day.total = Math.round(day.total);
         });
         setDailyData(data);
+        setTaggedSessions(sessionsInRange);
         setAggregatedData(Array.from(aggregatedMap.values()).sort((a, b) => b.minutes - a.minutes));
         setDisplayedViewMode(viewMode);
       })
@@ -264,7 +279,7 @@ export function TagsAnalytics({ userId }: { userId: string }) {
     return () => {
       cancelled = true;
     };
-  }, [userId, viewMode, allTags, customStartDate, customEndDate]);
+  }, [userId, viewMode, allTags, customStartDate, customEndDate, refreshKey]);
 
   function saveSelection(next: Set<string>) {
     setSelectedTagIds(next);
@@ -291,14 +306,19 @@ export function TagsAnalytics({ userId }: { userId: string }) {
   const visibleTags = useMemo(() => allTags.filter((t) => selectedTagIds.has(t.id)), [allTags, selectedTagIds]);
 
   const tagsWithData = useMemo(() => {
-    const tagNames = new Set<string>();
-    dailyData.forEach((day) => Object.keys(day).forEach((key) => !BASE_KEYS.has(key) && tagNames.add(key)));
-    return visibleTags.filter((t) => tagNames.has(t.name));
+    const tagIds = new Set<string>();
+    dailyData.forEach((day) => Object.keys(day).forEach((key) => !BASE_KEYS.has(key) && tagIds.add(key)));
+    return visibleTags.filter((t) => tagIds.has(t.id));
   }, [dailyData, visibleTags]);
 
   const filteredAggregatedData = useMemo(
     () => aggregatedData.filter((item) => selectedTagIds.has(item.tag.id)),
     [aggregatedData, selectedTagIds],
+  );
+
+  const selectedSessions = useMemo(
+    () => taggedSessions.filter((session) => session.tagIds.some((tagId) => selectedTagIds.has(tagId))),
+    [taggedSessions, selectedTagIds],
   );
 
   const pieChartData = useMemo<PieRow[]>(
@@ -458,7 +478,8 @@ export function TagsAnalytics({ userId }: { userId: string }) {
               {tagsWithData.map((tag) => (
                 <Bar
                   key={tag.id}
-                  dataKey={tag.name}
+                  dataKey={tag.id}
+                  name={tag.name}
                   fill={tag.color}
                   stackId={chartStyle === "stacked" ? "a" : undefined}
                   radius={chartStyle === "stacked" ? 0 : [4, 4, 0, 0]}
@@ -509,7 +530,7 @@ export function TagsAnalytics({ userId }: { userId: string }) {
               <span className="text-xs text-gray-400">Total Time</span>
             </div>
             <div className="text-2xl font-bold text-white">
-              {formatTime(filteredAggregatedData.reduce((sum, item) => sum + item.minutes, 0))}
+              {formatTime(selectedSessions.reduce((sum, session) => sum + session.minutes, 0))}
             </div>
           </div>
           <div className="bg-gray-800/50 border border-gray-700 rounded-xl p-4">
@@ -517,7 +538,7 @@ export function TagsAnalytics({ userId }: { userId: string }) {
               <TrendingUp className="w-4 h-4 text-purple-400" />
               <span className="text-xs text-gray-400">Sessions</span>
             </div>
-            <div className="text-2xl font-bold text-white">{filteredAggregatedData.reduce((sum, item) => sum + item.sessions, 0)}</div>
+            <div className="text-2xl font-bold text-white">{selectedSessions.length}</div>
           </div>
         </div>
       )}

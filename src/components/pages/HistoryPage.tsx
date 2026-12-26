@@ -26,7 +26,7 @@ import {
 } from "./history/charts";
 import {
   deleteSessionById,
-  fetchSessionPauses,
+  fetchPauseIntervals,
   fetchSessionsForDateRange,
   fetchSessionsPaginated,
   fetchSessionsWithTags,
@@ -46,6 +46,7 @@ import {
   chartLayout,
   chartRange,
   focusMinutes,
+  focusOnly,
   formatDuration,
   formatSessionTime,
   formatTimeOnly,
@@ -54,9 +55,11 @@ import {
   getYTicks,
   groupSessionsByDate,
   sessionStart,
+  startOfWeekWithOffset,
   toLocalInput,
   yAxisFormatter,
   type DailyComparison,
+  type SessionReport,
 } from "./history/stats";
 import { hotkeyHint } from "../focus/GoalForm";
 import { useHotkey, useHotkeyLabel } from "../hotkeys/HotkeysProvider";
@@ -226,6 +229,9 @@ export function HistoryPage({ userId }: { userId: string }) {
   const [showTagsAnalytics, toggleTagsAnalytics] = useStoredFlag("focusHistory_showTagsAnalytics", true);
 
   const [weekOffset, setWeekOffset] = useState(0);
+  const [comparisonReport, setComparisonReport] = useState<SessionReport>({ sessions: [], pauses: new Map() });
+  // Counts saved edits and deletes, so the charts read their own data again.
+  const [editCount, setEditCount] = useState(0);
 
   const [dailyFocusPeriod, setDailyFocusPeriod] = useState<DailyFocusPeriod>(
     () => (readStored("focusHistory_dailyFocusPeriod") as DailyFocusPeriod | null) || "7days",
@@ -257,29 +263,12 @@ export function HistoryPage({ userId }: { userId: string }) {
 
       const run = async () => {
         const data = await fetchSessionsPaginated(PAGE_SIZE, offset);
+        const pauseDetailsMap: Map<string, PauseDetail[]> = await fetchPauseIntervals(data.map((s) => s.id));
         const pauseMap = new Map<string, number>();
-        const pauseDetailsMap = new Map<string, PauseDetail[]>();
-        await Promise.all(
-          data.map(async (session) => {
-            if (!session.start_time || !session.end_time) return;
-            try {
-              const pauses = await fetchSessionPauses(session.id);
-              let totalPauseDuration = 0;
-              const details: PauseDetail[] = [];
-              pauses.forEach((pause) => {
-                details.push({ start: pause.pause_start_time, end: pause.pause_end_time });
-                if (pause.pause_end_time) {
-                  totalPauseDuration += new Date(pause.pause_end_time).getTime() - new Date(pause.pause_start_time).getTime();
-                }
-              });
-              pauseMap.set(session.id, totalPauseDuration);
-              pauseDetailsMap.set(session.id, details);
-            } catch {
-              pauseMap.set(session.id, 0);
-              pauseDetailsMap.set(session.id, []);
-            }
-          }),
-        );
+        pauseDetailsMap.forEach((details, sessionId) => {
+          const closed = details.filter((pause) => pause.end);
+          pauseMap.set(sessionId, closed.reduce((sum, pause) => sum + new Date(pause.end ?? 0).getTime() - new Date(pause.start).getTime(), 0));
+        });
         const tagsMap = await fetchSessionsWithTags(
           userId,
           data.map((s) => s.id),
@@ -326,7 +315,19 @@ export function HistoryPage({ userId }: { userId: string }) {
     return () => {
       cancelled = true;
     };
-  }, [dailyFocusPeriod, dayOffset, customStartDate, customEndDate]);
+  }, [dailyFocusPeriod, dayOffset, customStartDate, customEndDate, editCount]);
+
+  // The session list loads page by page, so the two compared weeks are read by date instead.
+  useEffect(() => {
+    let cancelled = false;
+    const startOfLastWeek = startOfWeekWithOffset(weekOffset + 1);
+    fetchSessionsForDateRange(startOfLastWeek, new Date())
+      .then((result) => !cancelled && setComparisonReport({ sessions: result.sessions, pauses: result.pauseMap }))
+      .catch((e: unknown) => console.error("Failed to load the week comparison:", e));
+    return () => {
+      cancelled = true;
+    };
+  }, [weekOffset, editCount]);
 
   useEffect(() => {
     function handleScroll() {
@@ -356,9 +357,14 @@ export function HistoryPage({ userId }: { userId: string }) {
     if (editStartTime) updateData.start_time = new Date(editStartTime).toISOString();
     if (editEndTime) updateData.end_time = new Date(editEndTime).toISOString();
     if (editGoal.trim()) updateData.goal = editGoal.trim();
+    if (updateData.start_time && updateData.end_time && updateData.end_time <= updateData.start_time) {
+      setSaving(false);
+      return void dialog.alert("The end time must be after the start time");
+    }
     updateSession(sessionId, updateData)
       .then(() => {
         setSessions((prev) => prev.map((s) => (s.id === sessionId ? { ...s, ...updateData } : s)));
+        setEditCount((count) => count + 1);
         cancelEdit();
       })
       .catch((e: unknown) => {
@@ -374,6 +380,7 @@ export function HistoryPage({ userId }: { userId: string }) {
     deleteSessionById(sessionId)
       .then(() => {
         setSessions((prev) => prev.filter((s) => s.id !== sessionId));
+        setEditCount((count) => count + 1);
         if (editingSession === sessionId) {
           cancelEdit();
           setEditGoal("");
@@ -407,10 +414,20 @@ export function HistoryPage({ userId }: { userId: string }) {
   const prevCombo = useHotkeyLabel("list.prev");
   const nextCombo = useHotkeyLabel("list.next");
   const periodCombo = useHotkeyLabel("history.period");
-  const report = { sessions, pauses: sessionPauseDetails };
-  const stats = calculateStats(report);
-  const comparison = calculateComparisonStats(report, weekOffset);
-  const dailyComparisonData = getDailyComparisonData(report, weekOffset);
+  const focusReport = useMemo(() => focusOnly({ sessions, pauses: sessionPauseDetails }), [sessions, sessionPauseDetails]);
+  const stats = useMemo(() => calculateStats(focusReport), [focusReport]);
+  const comparison = useMemo(() => calculateComparisonStats(comparisonReport, weekOffset), [comparisonReport, weekOffset]);
+  const dailyComparisonData = useMemo(() => getDailyComparisonData(comparisonReport, weekOffset), [comparisonReport, weekOffset]);
+  const dayTotals = useMemo(
+    () =>
+      new Map(
+        Object.entries(groupSessionsByDate(sessions)).map(([date, dateSessions]) => [
+          date,
+          Math.round(focusMinutes(focusReport, calendarDay(sessionStart(dateSessions[0])))),
+        ]),
+      ),
+    [sessions, focusReport],
+  );
   const dayData = useMemo(
     () => buildDayData({ period: dailyFocusPeriod, dayOffset, customStartDate, customEndDate }, { sessions: chartSessions, pauses: chartPauseMap }),
     [chartSessions, chartPauseMap, dayOffset, dailyFocusPeriod, customStartDate, customEndDate],
@@ -509,8 +526,8 @@ export function HistoryPage({ userId }: { userId: string }) {
             <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
               <MetricCard icon={<Clock className="w-4 h-4 text-blue-400" />} label="Time" scope="Today" value={todayTime.value} sub={todayTime.label} />
               <MetricCard icon={<Hash className="w-4 h-4 text-green-400" />} label="Sessions" scope="Today" value={stats.todayCompleted} sub={stats.todaySessions + " started"} />
-              <MetricCard icon={<Clock className="w-4 h-4 text-orange-400" />} label="Time" scope="7 Days" value={weekTime.value} sub={weekTime.label} />
-              <MetricCard icon={<Hash className="w-4 h-4 text-pink-400" />} label="Sessions" scope="7 Days" value={stats.weekCompleted} sub={stats.weekSessions + " started"} />
+              <MetricCard icon={<Clock className="w-4 h-4 text-orange-400" />} label="Time" scope="This week" value={weekTime.value} sub={weekTime.label} />
+              <MetricCard icon={<Hash className="w-4 h-4 text-pink-400" />} label="Sessions" scope="This week" value={stats.weekCompleted} sub={stats.weekSessions + " started"} />
             </div>
           </Section>
 
@@ -570,13 +587,13 @@ export function HistoryPage({ userId }: { userId: string }) {
           </Section>
 
           <Section title={<h2 className="text-lg font-semibold text-white">Focus Time by Tag</h2>} open={showTagsAnalytics} onToggle={toggleTagsAnalytics}>
-            <TagsAnalytics userId={userId} />
+            <TagsAnalytics userId={userId} refreshKey={editCount} />
           </Section>
 
           <Section title={<h2 className="text-lg font-semibold text-white">Session History</h2>} open={showSessionHistory} onToggle={toggleSessionHistory} className="">
             <div className="space-y-6">
               {Object.entries(groupedSessions).map(([date, dateSessions]) => {
-                const totalMinutes = focusMinutes(report, calendarDay(sessionStart(dateSessions[0])));
+                const totalMinutes = dayTotals.get(date) ?? 0;
                 return (
                   <div key={date} className="border border-gray-800 rounded-xl p-4">
                     <div className="flex items-center justify-between mb-4">
@@ -585,7 +602,7 @@ export function HistoryPage({ userId }: { userId: string }) {
                         <h2 className="text-lg font-semibold text-white">{date}</h2>
                       </div>
                       <div className="text-sm text-gray-400">
-                        Total: {totalMinutes >= 60 ? Math.floor(totalMinutes / 60) + "h " + Math.round(totalMinutes % 60) + "m" : Math.round(totalMinutes) + " min"}
+                        Total: {totalMinutes >= 60 ? Math.floor(totalMinutes / 60) + "h " + (totalMinutes % 60) + "m" : totalMinutes + " min"}
                       </div>
                     </div>
                     <div className="space-y-2">

@@ -221,8 +221,10 @@ export function BoostFeed() {
   };
 
   const deletePost = async (postId: string) => {
+    if (!(await dialog.confirm("Delete this post?", { confirmLabel: "Delete", destructive: true }))) return;
     try {
       await localDb.from("boost_posts").delete().eq("id", postId);
+      await localDb.from("boost_post_likes").delete().eq("post_id", postId);
       setPosts(posts.filter((post) => post.id !== postId));
     } catch (error) {
       console.error("Error deleting post:", error);

@@ -40,16 +40,6 @@ export async function fetchSessionsPaginated(limit: number, offset: number): Pro
   return data || [];
 }
 
-export async function fetchSessionPauses(sessionId: string): Promise<FocusSessionPause[]> {
-  const { data, error } = await localDb
-    .from<FocusSessionPause>("focus_session_pauses")
-    .select("*")
-    .eq("session_id", sessionId)
-    .order("pause_start_time", { ascending: true });
-  if (error) throw error;
-  return data || [];
-}
-
 export async function fetchSessionsWithTags(userId: string, sessionIds: string[]): Promise<Map<string, Tag[]>> {
   if (sessionIds.length === 0) return new Map();
   const { data: connections, error: connErr } = await localDb
@@ -105,23 +95,24 @@ export async function fetchSessionsForDateRange(
     offset += batchSize;
   }
 
-  const sessionIds = allSessions.map((s) => s.id);
+  return { sessions: allSessions, pauseMap: await fetchPauseIntervals(allSessions.map((s) => s.id)) };
+}
+
+/** Pauses of many sessions in one read, oldest first per session. */
+export async function fetchPauseIntervals(sessionIds: string[]): Promise<Map<string, PauseInterval[]>> {
   const pauseMap = new Map<string, PauseInterval[]>();
-  if (sessionIds.length > 0) {
-    const { data: pauses, error: pErr } = await localDb
-      .from<FocusSessionPause>("focus_session_pauses")
-      .select("*")
-      .in("session_id", sessionIds)
-      .order("pause_start_time", { ascending: true });
-    if (!pErr && pauses) {
-      pauses.forEach((p) => {
-        const intervals = pauseMap.get(p.session_id) ?? [];
-        intervals.push({ start: p.pause_start_time, end: p.pause_end_time });
-        pauseMap.set(p.session_id, intervals);
-      });
-    }
-  }
-  return { sessions: allSessions, pauseMap };
+  if (sessionIds.length === 0) return pauseMap;
+  const { data: pauses } = await localDb
+    .from<FocusSessionPause>("focus_session_pauses")
+    .select("*")
+    .in("session_id", sessionIds)
+    .order("pause_start_time", { ascending: true });
+  (pauses ?? []).forEach((p) => {
+    const intervals = pauseMap.get(p.session_id) ?? [];
+    intervals.push({ start: p.pause_start_time, end: p.pause_end_time });
+    pauseMap.set(p.session_id, intervals);
+  });
+  return pauseMap;
 }
 
 export async function fetchTags(userId: string, includeArchived: boolean): Promise<Tag[]> {
@@ -174,6 +165,8 @@ export async function updateSession(id: string, data: Partial<FocusSession>): Pr
 export async function deleteSessionById(id: string): Promise<void> {
   const { error } = await localDb.from("focus_sessions").delete().eq("id", id);
   if (error) throw error;
+  await localDb.from("focus_session_pauses").delete().eq("session_id", id);
+  await localDb.from("connections").delete().eq("source_type", "focus_session").eq("source_id", id);
 }
 
 export async function fetchFocusTimeByTag(

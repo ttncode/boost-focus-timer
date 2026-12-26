@@ -17,7 +17,7 @@ class MemoryStorage {
 const storage = new MemoryStorage();
 Object.assign(globalThis, { window: { localStorage: storage } });
 
-const { localDb } = await import("../src/components/lib/local-db.ts");
+const { changesBetween, localDb } = await import("../src/components/lib/local-db.ts");
 
 type Todo = { id: string; created_at: string; user_id: string; title: string; position: number; done?: boolean };
 
@@ -69,4 +69,41 @@ test("writes are echoed to realtime listeners until the channel is removed", asy
   await localDb.from("todos").delete().eq("id", "1");
   await new Promise((resolve) => setTimeout(resolve, 0));
   assert.deepEqual(events, ["INSERT", "UPDATE"]);
+});
+
+test("a write that storage refuses resolves with an error instead of rejecting", async () => {
+  const window = (globalThis as unknown as { window: { dispatchEvent?: (event: Event) => boolean } }).window;
+  window.dispatchEvent = () => true;
+  const setItem = storage.setItem;
+  storage.setItem = () => {
+    throw new Error("quota exceeded");
+  };
+  try {
+    const { data, error } = await localDb.from("todos").insert({ user_id: "u1", title: "Write", position: 1 }).select();
+    assert.equal(data, null);
+    assert.match(error?.message ?? "", /quota/);
+  } finally {
+    storage.setItem = setItem;
+  }
+});
+
+test("a table that is not a list of rows reads as empty", async () => {
+  storage.setItem("bft:db:todos", "{}");
+  const { data } = await localDb.from("todos").select("*");
+  assert.deepEqual(data, []);
+});
+
+test("changesBetween reports the rows another window inserted, updated and deleted", () => {
+  const before = JSON.stringify([
+    { id: "kept", title: "same" },
+    { id: "edited", title: "old" },
+    { id: "removed", title: "gone" },
+  ]);
+  const after = JSON.stringify([
+    { id: "kept", title: "same" },
+    { id: "edited", title: "new" },
+    { id: "added", title: "fresh" },
+  ]);
+  const changes = changesBetween(before, after).map((change) => `${change.eventType}:${change.new.id ?? change.old.id}`);
+  assert.deepEqual(changes.sort(), ["DELETE:removed", "INSERT:added", "UPDATE:edited"]);
 });

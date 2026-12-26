@@ -45,13 +45,15 @@ async function openPopup() {
     return;
   }
   const { [POPUP_BOUNDS_KEY]: saved } = await chrome.storage.local.get(POPUP_BOUNDS_KEY);
-  const bounds = saved ?? defaultPopupBounds(await chrome.windows.getLastFocused());
-  await chrome.windows.create({ url: POPUP_URL, type: "popup", focused: true, ...bounds });
+  const popup = { url: POPUP_URL, type: "popup", focused: true };
+  const defaultBounds = defaultPopupBounds(await chrome.windows.getLastFocused());
+  // Saved bounds can lie on a monitor that is gone, which Chrome refuses.
+  await chrome.windows.create({ ...popup, ...(saved ?? defaultBounds) }).catch(() => chrome.windows.create({ ...popup, ...defaultBounds }));
 }
 
 async function rememberPopupBounds(browserWindow) {
   const popup = await popupContext();
-  if (popup?.windowId !== browserWindow.id) return;
+  if (popup?.windowId !== browserWindow.id || browserWindow.state !== "normal") return;
   const { left, top, width, height } = browserWindow;
   await chrome.storage.local.set({ [POPUP_BOUNDS_KEY]: { left, top, width, height } });
 }
@@ -76,7 +78,8 @@ chrome.windows.onBoundsChanged.addListener((browserWindow) => {
 
 chrome.runtime.onMessage.addListener((message) => {
   const handlers = { "open-app": openApp, "schedule-end": scheduleEnd, "cancel-end": cancelEnd };
-  handlers[message?.type]?.(message).catch((error) => console.error(`Failed to handle ${message.type}:`, error));
+  if (!Object.hasOwn(handlers, message?.type)) return;
+  handlers[message.type](message).catch((error) => console.error(`Failed to handle ${message.type}:`, error));
 });
 
 chrome.alarms.onAlarm.addListener(async (alarm) => {

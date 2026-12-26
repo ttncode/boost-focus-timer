@@ -27,15 +27,25 @@ const DialogContext = createContext<DialogApi | null>(null);
 
 function Dialog({ dialog, onClose }: { dialog: OpenDialog; onClose(confirmed: boolean): void }) {
   const confirmRef = useRef<HTMLButtonElement>(null);
+  const panelRef = useRef<HTMLDivElement>(null);
   const isConfirm = dialog.kind === "confirm";
 
   useEffect(() => {
     confirmRef.current?.focus();
-    // Capture phase so Esc/Enter reach the dialog before page shortcuts and inputs behind it.
+    // Capture phase, and every key stopped, so no page shortcut or input behind the dialog reacts.
     const onKeyDown = (event: KeyboardEvent) => {
+      event.stopPropagation();
+      if (event.key === "Tab") {
+        event.preventDefault();
+        const buttons = Array.from(panelRef.current?.querySelectorAll("button") ?? []);
+        const focused = buttons.indexOf(document.activeElement as HTMLButtonElement);
+        buttons[(focused + (event.shiftKey ? -1 : 1) + buttons.length) % buttons.length]?.focus();
+        return;
+      }
+      // Enter on a focused button is that button's own click: Cancel must not confirm.
+      if (event.key === "Enter" && event.target instanceof HTMLButtonElement) return;
       if (event.key !== "Escape" && event.key !== "Enter") return;
       event.preventDefault();
-      event.stopPropagation();
       onClose(event.key === "Enter");
     };
     window.addEventListener("keydown", onKeyDown, true);
@@ -53,6 +63,7 @@ function Dialog({ dialog, onClose }: { dialog: OpenDialog; onClose(confirmed: bo
       role="presentation"
     >
       <div
+        ref={panelRef}
         role="alertdialog"
         aria-modal="true"
         aria-labelledby={dialog.title ? "app-dialog-title" : undefined}

@@ -4,7 +4,7 @@ import { useState, type DragEvent } from "react";
 import { Archive, Check, ChevronDown, ChevronUp, GripVertical, MessageCircle, Pencil, Send, Trash2, X } from "../../icons";
 import { formatCommentAge, type Goal, type GoalComment } from "./goal-rows";
 
-const iconButton = "text-gray-500 transition-colors opacity-0 group-hover:opacity-100 shrink-0";
+const iconButton = "text-gray-500 transition-colors opacity-0 group-hover:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100 shrink-0";
 const editField = "px-3 py-1 bg-gray-800 border border-gray-600 rounded text-white focus:outline-none focus:ring-2 focus:ring-blue-500";
 const noTapHighlight = { WebkitTapHighlightColor: "transparent", userSelect: "none" } as const;
 const stopDrag = (e: DragEvent) => e.stopPropagation();
@@ -193,7 +193,7 @@ export function GoalCard(props: GoalCardProps) {
                       <p className="text-sm text-gray-300 flex-1 whitespace-pre-wrap break-words">{comment.content}</p>
                       <button
                         onClick={() => props.onDeleteComment(comment.id)}
-                        className="text-gray-500 hover:text-red-500 transition-colors opacity-0 group-hover:opacity-100 shrink-0"
+                        className="text-gray-500 hover:text-red-500 transition-colors opacity-0 group-hover:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100 shrink-0"
                       >
                         <Trash2 size={14} />
                       </button>

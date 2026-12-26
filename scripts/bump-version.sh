@@ -37,6 +37,7 @@ bump_versions() {
   local version="${1#v}" path field old
 
   [[ "$version" =~ $SEMVER ]] || die "Not a SemVer version: $1"
+  refuse_older_version "$version"
 
   while IFS=$'\t' read -r path field; do
     [[ -f "$path" ]] || die "Declared file not found: $path"
@@ -46,6 +47,16 @@ bump_versions() {
   done < <(declared_files)
 
   check_versions "$version"
+}
+
+# Installed copies only update to a higher version, so a lower one would strand them.
+refuse_older_version() {
+  local version="$1" latest highest
+
+  latest="$(git tag --list 'v[0-9]*' --sort=-v:refname 2>/dev/null | head -n 1)"
+  [[ -n "$latest" ]] || return 0
+  highest="$(printf '%s\n%s\n' "${latest#v}" "$version" | sort -V | tail -n 1)"
+  [[ "$highest" == "$version" ]] || die "$version is lower than the latest tag $latest"
 }
 
 check_versions() {

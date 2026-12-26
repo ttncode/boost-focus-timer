@@ -5,14 +5,14 @@ Boost Focus Timer ships two products from one version and one tag: the Windows d
 ## Steps
 
 1. On an up-to-date `main` with a clean tree, pick the version from the changes since the last tag (SemVer; before 1.0.0 a breaking change bumps MINOR).
-2. On a branch: `scripts/bump-version.sh X.Y.Z`, then `scripts/bump-version.sh --check`. Refresh the lockfiles: `npm install --package-lock-only`, and set the `boost-focus-timer` entry in `desktop/Cargo.lock` (or run `cargo update --workspace --offline`).
+2. On a branch: `scripts/bump-version.sh X.Y.Z` (it refuses a version lower than the latest tag), then `scripts/bump-version.sh --check`. Refresh the lockfiles: `npm install --package-lock-only`, and set the `boost-focus-timer` entry in `desktop/Cargo.lock` (or run `cargo update --workspace --offline`).
 3. In `CHANGELOG.md`, rename `## [Unreleased]` to `## [X.Y.Z] - YYYY-MM-DD`, write the bullets for users, and update the links at the bottom.
 4. Commit as `chore(release): vX.Y.Z`, open a pull request and squash-merge it.
-5. On `main`: `git tag -a vX.Y.Z -m "Boost Focus Timer X.Y.Z"` and `git push origin vX.Y.Z`.
-6. The workflow checks the tag against `.version-bump.json`, creates a **draft** release with the notes from `CHANGELOG.md` plus `.github/release-install.md`, builds and signs the installer, attests it, uploads the extension zip and then `SHA256SUMS.txt`.
+5. Wait until CI has passed on `main` for the merge commit; the release stops if it has not. Then on `main`: `git tag -a vX.Y.Z -m "Boost Focus Timer X.Y.Z"` and `git push origin vX.Y.Z`.
+6. The workflow checks that the tag is on `main` with CI passed, checks it against `.version-bump.json`, creates a **draft** release with the notes from `CHANGELOG.md` plus `.github/release-install.md`, builds and signs the installer, attests it, uploads the extension zip and then `SHA256SUMS.txt`.
 7. Check the draft: `gh release view vX.Y.Z` lists the installer, its `.sig`, `latest.json`, the extension zip and `SHA256SUMS.txt`. Download the installer from the draft, install it over the previous version, and confirm the tray shows the new version and the old data is still there. Load the zip unpacked and check the version at the bottom of the menu.
 8. Publish: `gh release edit vX.Y.Z --draft=false --latest`.
-9. On a machine still on the previous version, run tray → **Check for updates**; it must offer, install and restart into the new version.
+9. On a machine still on the previous version, run tray → **Check for updates**; it must offer, install and restart into the new version with its window open, also when the app was started hidden at sign-in.
 
 ## Keys
 

@@ -134,7 +134,7 @@ Shortcuts without <kbd>Ctrl</kbd>, <kbd>Alt</kbd> or <kbd>Meta</kbd> are ignored
 
 ## Your data
 
-All records — sessions, tags, to-dos, habits, goals, posts and settings — are kept in this browser's `localStorage` under keys starting with `bft:`.
+All records — sessions, tags, to-dos, habits, goals, posts and settings — are kept in this browser's `localStorage`. Most keys start with `bft:`; a few settings, such as `lastFocusDuration` and `selectedAnimation`, have no prefix.
 
 - Nothing is uploaded, and there is no sync between browsers or devices.
 - Clearing site data for the app (or removing the extension) deletes everything.
@@ -150,8 +150,10 @@ All records — sessions, tags, to-dos, habits, goals, posts and settings — ar
 | `npm test` | Unit tests with Node's built-in test runner (`tests/`) |
 | `npm run build` | Production build (standalone server output) |
 | `npm run build:extension` | Static export packaged as a Manifest V3 extension |
+| `npm run build:desktop` | Extension build, then the Windows installer with Tauri (needs Rust) |
+| `npm run test:e2e` | End-to-end tests against the built desktop app (Windows only) |
 | `npm run icons` | Regenerate the app and extension icons from the pixel grid in `scripts/generate-icons.mjs` |
-| `npm run check` | Lint, typecheck, test and build — the same gate CI runs |
+| `npm run check` | Lint, typecheck, test and build — the first of CI's gates; CI also builds the extension and the desktop app and runs the end-to-end tests |
 
 Project layout:
 
@@ -160,11 +162,13 @@ src/app/               Next.js routes, root layout, icons and web manifest
 src/components/        The app: shell, focus timer, pages, Boost feed, hotkeys
 src/components/lib/    localStorage data layer (local-db) and session helpers
 extension/             Extension service worker
-scripts/               Icon generator and extension build
+desktop/               Tauri desktop app (Rust): tray, updater, end-of-session notification
+scripts/               Icon generator, extension build and version scripts
 tests/                 Unit tests
+tests-e2e/             End-to-end tests for the desktop app
 ```
 
-Built with Next.js 16, React 19, TypeScript, Tailwind CSS 4, dnd-kit and Recharts.
+Built with Next.js 16, React 19, TypeScript, Tailwind CSS 4, dnd-kit, Recharts and Tauri 2.
 
 ## Status
 

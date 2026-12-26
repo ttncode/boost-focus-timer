@@ -252,8 +252,8 @@ export function TodosPage({ userId, onFocusWithTodo }: { userId: string; onFocus
     const shiftedIds = new Set(shifted.map((t) => t.id));
     setTodos((prev) =>
       prev.map((t) => {
-        if (t.id === id) return { ...t, ...updates };
-        return shiftedIds.has(t.id) ? { ...t, position: t.position + 1 } : t;
+        if (t.id === id) return { ...t, ...updates, _data: { ...t._data, ...updates } };
+        return shiftedIds.has(t.id) ? { ...t, position: t.position + 1, _data: { ...t._data, position: t.position + 1 } } : t;
       }),
     );
     void persistPositions([
@@ -296,11 +296,9 @@ export function TodosPage({ userId, onFocusWithTodo }: { userId: string; onFocus
     const target = todos.find((t) => t.id === overKey);
     if (!target || target.archived) return;
     if (!fromBacklog && target.backlog) {
-      const index = backlogTodos.findIndex((t) => t.id === overKey);
-      moveTodo(activeKey, "backlog", index >= 0 ? index : undefined);
+      moveTodo(activeKey, "backlog", target.position);
     } else if (fromBacklog && !target.backlog) {
-      const index = mainTodos.findIndex((t) => t.id === overKey);
-      moveTodo(activeKey, "main", index >= 0 ? index : mainTodos.length);
+      moveTodo(activeKey, "main", target.position);
     } else if (fromBacklog) {
       reorderWithin(backlogTodos, activeKey, overKey, "backlog");
     } else {
