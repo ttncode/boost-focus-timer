@@ -100,7 +100,8 @@ jobs:
           tools="$LOCALAPPDATA/tauri"
           mkdir -p "$tools"
           fetch https://github.com/tauri-apps/binary-releases/releases/download/nsis-3.13/nsis-3.13.zip "$RUNNER_TEMP/nsis.zip"
-          unzip -q "$RUNNER_TEMP/nsis.zip" -d "$tools"
+          # PowerShell, because the runner image does not always carry unzip.
+          powershell -NoProfile -Command "Expand-Archive -LiteralPath '$RUNNER_TEMP/nsis.zip' -DestinationPath '$tools'"
           mv "$tools/nsis-3.13" "$tools/NSIS"
           mkdir -p "$tools/NSIS/Plugins/x86-unicode/additional"
           fetch https://github.com/tauri-apps/nsis-tauri-utils/releases/download/nsis_tauri_utils-v0.5.3/nsis_tauri_utils.dll "$tools/NSIS/Plugins/x86-unicode/additional/nsis_tauri_utils.dll"
