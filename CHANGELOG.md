@@ -4,6 +4,8 @@ All notable changes to Boost Focus Timer are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-12-26
+
 ### Fixed
 
 - Focus time is no longer over-counted: a session that finishes while the computer sleeps ends at its planned time, the wait before **Extend** is not counted, and a reload records the gap as a pause.
@@ -48,6 +50,7 @@ All notable changes to Boost Focus Timer are documented here. The format follows
 
 - First release under the new version numbering: focus timer with breaks and pixel-art animations, to-dos, habits, goals, focus summary, Boost feed, keyboard shortcuts and sound themes, as a Windows desktop app and a browser extension. All data stays on your device.
 
-[Unreleased]: https://github.com/ttncode/boost-focus-timer/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/ttncode/boost-focus-timer/compare/v0.2.1...HEAD
+[0.2.1]: https://github.com/ttncode/boost-focus-timer/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/ttncode/boost-focus-timer/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/ttncode/boost-focus-timer/releases/tag/v0.1.0

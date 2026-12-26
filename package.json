@@ -1,6 +1,6 @@
 {
   "name": "boost-focus-timer",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "private": true,
   "description": "A calm focus timer with to-dos, habits, goals and session history. A desktop app, web app or browser extension; data stays local.",
   "author": "ttncode",
